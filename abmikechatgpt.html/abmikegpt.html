@@ -1,0 +1,519 @@
+import React, { useState, useEffect } from "react";
+
+// abmikechatgpt - single-file React component (default export)
+// Requirements implemented:
+// - Multilingual support with editable translation bundle
+// - Event history (public) accessible to all users
+// - Alerts column to create alerts for holidays, notable events, donate, etc.
+// - Local persistence via localStorage (simulates a lightweight backend)
+// - Export / Import JSON for backup or sharing
+// - Donation button (placeholder link) and donate-alert type
+// - Search, filters, and simple UI using Tailwind utility classes
+// - Responsive layout
+
+// NOTE: This component is designed to be a starting point. For production
+// you'll want to connect to a real backend, add authentication/permissions,
+// and secure the donation flow.
+
+// ---------- Simple i18n engine (editable translations) ----------
+const DEFAULT_TRANSLATIONS = {
+  en: {
+    appTitle: "abmikechatgpt",
+    description: "A multilingual event & alert hub with public history",
+    addEvent: "Add Event",
+    title: "Title",
+    descriptionLabel: "Description",
+    date: "Date",
+    type: "Type",
+    makePublic: "Make public (visible to everyone)",
+    save: "Save",
+    cancel: "Cancel",
+    events: "Events",
+    alerts: "Alerts",
+    donate: "Donate",
+    exportJSON: "Export JSON",
+    importJSON: "Import JSON",
+    language: "Language",
+    searchPlaceholder: "Search events, holidays, donations...",
+    noEvents: "No events found.",
+    alertTypes: { holiday: "Holiday", notable: "Notable Event", donate: "Donate", other: "Other" },
+    createdBy: "Created by",
+    public: "Public",
+    private: "Private",
+    timeCreated: "Time Created",
+    clearAll: "Clear All",
+    importFile: "Choose JSON file to import",
+    translationsEditor: "Translations Editor",
+    addTranslationLang: "Add translation (lang code)",
+    addTranslation: "Add translation",
+    donateLinkPlaceholder: "https://your-donation-link.example",
+    donateNow: "Donate now",
+  },
+  es: {
+    appTitle: "abmikechatgpt",
+    description: "Centro multilingüe de eventos y alertas con historial público",
+    addEvent: "Agregar evento",
+    title: "Título",
+    descriptionLabel: "Descripción",
+    date: "Fecha",
+    type: "Tipo",
+    makePublic: "Hacer público (visible para todos)",
+    save: "Guardar",
+    cancel: "Cancelar",
+    events: "Eventos",
+    alerts: "Alertas",
+    donate: "Donar",
+    exportJSON: "Exportar JSON",
+    importJSON: "Importar JSON",
+    language: "Idioma",
+    searchPlaceholder: "Buscar eventos, días festivos, donaciones...",
+    noEvents: "No se encontraron eventos.",
+    alertTypes: { holiday: "Día festivo", notable: "Evento notable", donate: "Donar", other: "Otro" },
+    createdBy: "Creado por",
+    public: "Público",
+    private: "Privado",
+    timeCreated: "Hora de creación",
+    clearAll: "Borrar todo",
+    importFile: "Elija el archivo JSON para importar",
+    translationsEditor: "Editor de traducciones",
+    addTranslationLang: "Agregar traducción (código de idioma)",
+    addTranslation: "Agregar traducción",
+    donateLinkPlaceholder: "https://your-donation-link.example",
+    donateNow: "Donar ahora",
+  },
+  fr: {
+    appTitle: "abmikechatgpt",
+    description: "Hub multilingue d'événements et d'alertes avec historique public",
+    addEvent: "Ajouter un événement",
+    title: "Titre",
+    descriptionLabel: "Description",
+    date: "Date",
+    type: "Type",
+    makePublic: "Rendre public (visible par tous)",
+    save: "Enregistrer",
+    cancel: "Annuler",
+    events: "Événements",
+    alerts: "Alertes",
+    donate: "Faire un don",
+    exportJSON: "Exporter JSON",
+    importJSON: "Importer JSON",
+    language: "Langue",
+    searchPlaceholder: "Rechercher des événements, jours fériés, dons...",
+    noEvents: "Aucun événement trouvé.",
+    alertTypes: { holiday: "Jour férié", notable: "Événement notable", donate: "Don", other: "Autre" },
+    createdBy: "Créé par",
+    public: "Public",
+    private: "Privé",
+    timeCreated: "Heure de création",
+    clearAll: "Tout effacer",
+    importFile: "Choisissez le fichier JSON à importer",
+    translationsEditor: "Éditeur de traductions",
+    addTranslationLang: "Ajouter une traduction (code langue)",
+    addTranslation: "Ajouter la traduction",
+    donateLinkPlaceholder: "https://your-donation-link.example",
+    donateNow: "Faire un don",
+  },
+};
+
+const STORAGE_KEY = "abmikechatgpt_data_v1";
+const TRANSLATION_KEY = "abmikechatgpt_translations_v1";
+
+function nowISO() {
+  return new Date().toISOString();
+}
+
+export default function AbMikeChatGPTApp() {
+  // Load translations from storage or defaults
+  const [translations, setTranslations] = useState(() => {
+    try {
+      const raw = localStorage.getItem(TRANSLATION_KEY);
+      return raw ? JSON.parse(raw) : DEFAULT_TRANSLATIONS;
+    } catch (e) {
+      return DEFAULT_TRANSLATIONS;
+    }
+  });
+
+  const browserLang = navigator.language?.split("-")[0] || "en";
+  const [lang, setLang] = useState(browserLang in translations ? browserLang : "en");
+
+  useEffect(() => {
+    localStorage.setItem(TRANSLATION_KEY, JSON.stringify(translations));
+  }, [translations]);
+
+  // Data structure for events
+  const [events, setEvents] = useState(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : sampleEvents();
+    } catch (e) {
+      return sampleEvents();
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+  }, [events]);
+
+  const t = (k) => {
+    const segs = k.split(".");
+    let val = translations[lang] || translations["en"];
+    for (const s of segs) {
+      val = val?.[s];
+      if (val === undefined) break;
+    }
+    return val ?? k;
+  };
+
+  // UI State
+  const [showAdd, setShowAdd] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [selectedType, setSelectedType] = useState("");
+  const [editingTranslationsLang, setEditingTranslationsLang] = useState("");
+  const [newTranslationChunk, setNewTranslationChunk] = useState({});
+
+  // Form state
+  const [form, setForm] = useState({
+    title: "",
+    description: "",
+    date: new Date().toISOString().slice(0, 10),
+    type: "notable",
+    isPublic: true,
+    donateLink: "",
+  });
+
+  function addEvent(e) {
+    e.preventDefault();
+    const newE = {
+      id: cryptoRandomId(),
+      title: form.title || "(no title)",
+      description: form.description || "",
+      date: form.date || nowISO(),
+      type: form.type || "other",
+      isPublic: !!form.isPublic,
+      donateLink: form.donateLink || "",
+      createdAt: nowISO(),
+    };
+    setEvents((s) => [newE, ...s]);
+    setForm({ ...form, title: "", description: "", donateLink: "" });
+    setShowAdd(false);
+  }
+
+  function removeEvent(id) {
+    if (!confirm("Delete this event?")) return;
+    setEvents((s) => s.filter((x) => x.id !== id));
+  }
+
+  function clearAll() {
+    if (!confirm("Clear all events? This cannot be undone.")) return;
+    setEvents([]);
+  }
+
+  function exportJSON() {
+    const payload = { events, translations };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "abmikechatgpt_export_" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".json";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function importJSON(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        if (parsed.events) setEvents(parsed.events);
+        if (parsed.translations) setTranslations(parsed.translations);
+        alert("Import successful.");
+      } catch (err) {
+        alert("Failed to import: " + err.message);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function addTranslationLang() {
+    if (!editingTranslationsLang) return alert("Enter language code (eg: de, yo, pt)");
+    if (editingTranslationsLang in translations) return alert("Language exists");
+    setTranslations((t) => ({ ...t, [editingTranslationsLang]: DEFAULT_TRANSLATIONS.en }));
+    setEditingTranslationsLang("");
+  }
+
+  function saveTranslation(langCode, chunk) {
+    setTranslations((t) => ({ ...t, [langCode]: { ...(t[langCode] || {}), ...chunk } }));
+    alert("Saved translations for " + langCode);
+  }
+
+  const visibleEvents = events
+    .filter((ev) => ev.isPublic)
+    .filter((ev) => (selectedType ? ev.type === selectedType : true))
+    .filter((ev) => {
+      const q = filter.trim().toLowerCase();
+      if (!q) return true;
+      return (ev.title + " " + ev.description + " " + ev.type).toLowerCase().includes(q);
+    });
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-red-600 to-red-400 p-4 text-gray-900">
+      <div className="max-w-6xl mx-auto bg-white/90 rounded-2xl shadow-xl p-6 grid grid-cols-1 md:grid-cols-4 gap-4">
+        {/* Left column - Main */}
+        <div className="md:col-span-3">
+          <header className="flex items-start justify-between gap-4">
+            <div>
+              <h1 className="text-3xl font-bold">{t("appTitle")}</h1>
+              <p className="text-sm opacity-80">{t("description")}</p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                aria-label={t("language")}
+                value={lang}
+                onChange={(e) => setLang(e.target.value)}
+                className="px-3 py-2 rounded-md border"
+              >
+                {Object.keys(translations).map((lc) => (
+                  <option key={lc} value={lc}>
+                    {lc}
+                  </option>
+                ))}
+              </select>
+              <button className="px-3 py-2 rounded-md bg-red-600 text-white" onClick={() => setShowAdd((s) => !s)}>
+                {t("addEvent")}
+              </button>
+            </div>
+          </header>
+
+          {/* Add event form */}
+          {showAdd && (
+            <form onSubmit={addEvent} className="mt-4 p-4 rounded-lg border bg-white">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label className="flex flex-col">
+                  <span className="text-sm">{t("title")}</span>
+                  <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="border rounded px-2 py-1" />
+                </label>
+
+                <label className="flex flex-col">
+                  <span className="text-sm">{t("date")}</span>
+                  <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="border rounded px-2 py-1" />
+                </label>
+
+                <label className="flex flex-col md:col-span-2">
+                  <span className="text-sm">{t("descriptionLabel")}</span>
+                  <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="border rounded px-2 py-1" />
+                </label>
+
+                <label className="flex flex-col">
+                  <span className="text-sm">{t("type")}</span>
+                  <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} className="border rounded px-2 py-1">
+                    <option value="holiday">{t("alertTypes.holiday")}</option>
+                    <option value="notable">{t("alertTypes.notable")}</option>
+                    <option value="donate">{t("alertTypes.donate")}</option>
+                    <option value="other">{t("alertTypes.other")}</option>
+                  </select>
+                </label>
+
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={form.isPublic} onChange={(e) => setForm({ ...form, isPublic: e.target.checked })} />
+                  <span className="text-sm">{t("makePublic")}</span>
+                </label>
+
+                {form.type === "donate" && (
+                  <label className="flex flex-col md:col-span-2">
+                    <span className="text-sm">Donation Link</span>
+                    <input value={form.donateLink} onChange={(e) => setForm({ ...form, donateLink: e.target.value })} placeholder={t("donateLinkPlaceholder")} className="border rounded px-2 py-1" />
+                  </label>
+                )}
+              </div>
+
+              <div className="mt-3 flex gap-2">
+                <button className="px-4 py-2 bg-green-600 text-white rounded">{t("save")}</button>
+                <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 border rounded">
+                  {t("cancel")}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Controls */}
+          <div className="mt-4 flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
+            <div className="flex gap-2 items-center">
+              <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("searchPlaceholder")} className="px-3 py-2 border rounded w-full md:w-96" />
+
+              <select value={selectedType} onChange={(e) => setSelectedType(e.target.value)} className="px-3 py-2 border rounded">
+                <option value="">All</option>
+                <option value="holiday">{t("alertTypes.holiday")}</option>
+                <option value="notable">{t("alertTypes.notable")}</option>
+                <option value="donate">{t("alertTypes.donate")}</option>
+                <option value="other">{t("alertTypes.other")}</option>
+              </select>
+            </div>
+
+            <div className="flex gap-2">
+              <button onClick={exportJSON} className="px-3 py-2 border rounded">{t("exportJSON")}</button>
+              <label className="px-3 py-2 border rounded cursor-pointer">
+                {t("importJSON")}
+                <input type="file" accept="application/json" onChange={importJSON} className="hidden" />
+              </label>
+              <button onClick={clearAll} className="px-3 py-2 border rounded text-red-600">{t("clearAll")}</button>
+            </div>
+          </div>
+
+          {/* Event list */}
+          <section className="mt-4">
+            <h2 className="text-xl font-semibold">{t("events")}</h2>
+            <div className="mt-3 grid gap-3">
+              {visibleEvents.length === 0 ? (
+                <div className="p-4 border rounded bg-gray-50">{t("noEvents")}</div>
+              ) : (
+                visibleEvents.map((ev) => (
+                  <article key={ev.id} className="p-4 border rounded bg-white flex flex-col md:flex-row md:justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <strong className="text-lg">{ev.title}</strong>
+                        <span className="text-xs px-2 py-1 rounded bg-gray-100">{t("alertTypes.") ? t("alertTypes." + ev.type) : ev.type}</span>
+                      </div>
+                      <div className="text-sm opacity-80 mt-1">{ev.description}</div>
+                      <div className="text-xs opacity-60 mt-2">{t("timeCreated")}: {new Date(ev.createdAt).toLocaleString()}</div>
+                    </div>
+
+                    <div className="flex flex-col items-start md:items-end gap-2">
+                      <div className="text-sm">{new Date(ev.date).toLocaleDateString()}</div>
+                      {ev.type === "donate" && ev.donateLink && (
+                        <a href={ev.donateLink} target="_blank" rel="noreferrer" className="px-3 py-1 border rounded bg-yellow-100">
+                          {t("donateNow")}
+                        </a>
+                      )}
+                      <div className="flex gap-2">
+                        <button onClick={() => navigator.clipboard.writeText(JSON.stringify(ev))} className="px-2 py-1 border rounded text-sm">Copy</button>
+                        <button onClick={() => removeEvent(ev.id)} className="px-2 py-1 border rounded text-sm text-red-600">Delete</button>
+                      </div>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Right column - Alerts / Donate / Translations */}
+        <aside className="space-y-4">
+          <div className="p-3 rounded-lg border bg-white">
+            <h3 className="font-semibold">{t("alerts")}</h3>
+            <p className="text-sm opacity-70">Create quick alerts for holidays, notable events or donations</p>
+
+            <div className="mt-3 flex flex-col gap-2">
+              <button
+                onClick={() => {
+                  setForm((f) => ({ ...f, type: "holiday", isPublic: true, date: new Date().toISOString().slice(0, 10) }));
+                  setShowAdd(true);
+                }}
+                className="px-3 py-2 border rounded"
+              >
+                {t("alertTypes.holiday")}
+              </button>
+
+              <button
+                onClick={() => {
+                  setForm((f) => ({ ...f, type: "notable", isPublic: true, date: new Date().toISOString().slice(0, 10) }));
+                  setShowAdd(true);
+                }}
+                className="px-3 py-2 border rounded"
+              >
+                {t("alertTypes.notable")}
+              </button>
+
+              <button
+                onClick={() => {
+                  setForm((f) => ({ ...f, type: "donate", isPublic: true, date: new Date().toISOString().slice(0, 10), donateLink: t("donateLinkPlaceholder") }));
+                  setShowAdd(true);
+                }}
+                className="px-3 py-2 border rounded bg-yellow-50"
+              >
+                {t("donate")}
+              </button>
+            </div>
+
+            <div className="mt-3">
+              <a href={t("donateLinkPlaceholder")} target="_blank" rel="noreferrer" className="block text-center px-3 py-2 rounded bg-red-600 text-white">
+                {t("donateNow")}
+              </a>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg border bg-white">
+            <h3 className="font-semibold">{t("translationsEditor")}</h3>
+            <div className="mt-2 flex flex-col gap-2">
+              <input placeholder={t("addTranslationLang")} value={editingTranslationsLang} onChange={(e) => setEditingTranslationsLang(e.target.value)} className="px-2 py-1 border rounded" />
+              <div className="flex gap-2">
+                <button onClick={addTranslationLang} className="px-3 py-1 border rounded">{t("addTranslation")}</button>
+                <button
+                  onClick={() => {
+                    // Quick edit for current language: update title/description
+                    const chunk = { appTitle: prompt("App title", translations[lang]?.appTitle || "abmikechatgpt"), description: prompt("Description", translations[lang]?.description || "") };
+                    if (chunk.appTitle !== null) saveTranslation(lang, chunk);
+                  }}
+                  className="px-3 py-1 border rounded"
+                >
+                  Edit {lang}
+                </button>
+              </div>
+
+              <details className="mt-2">
+                <summary className="cursor-pointer text-sm opacity-80">Raw translations (click to open)</summary>
+                <pre className="max-h-72 overflow-auto mt-2 text-xs bg-gray-50 p-2 rounded">{JSON.stringify(translations[lang], null, 2)}</pre>
+              </details>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg border bg-white">
+            <h3 className="font-semibold">Share / Admin</h3>
+            <div className="mt-2 flex flex-col gap-2">
+              <button onClick={exportJSON} className="px-3 py-2 border rounded">{t("exportJSON")}</button>
+              <label className="px-3 py-2 border rounded cursor-pointer">
+                {t("importJSON")}
+                <input type="file" accept="application/json" onChange={importJSON} className="hidden" />
+              </label>
+              <small className="text-xs opacity-70">Use export/import to copy the public history to another host or share with collaborators.</small>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <footer className="max-w-6xl mx-auto mt-4 text-center text-xs opacity-80">Made with ❤️ for Edo State & worldwide — abmikechatgpt</footer>
+    </div>
+  );
+}
+
+// ---------------- Helpers ----------------
+
+function sampleEvents() {
+  return [
+    {
+      id: "evt-1",
+      title: "New Year Holiday",
+      description: "Public holiday: New Year's Day",
+      date: new Date().toISOString().slice(0, 10),
+      type: "holiday",
+      isPublic: true,
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: "evt-2",
+      title: "EDOSEMA Flood Response Drill",
+      description: "State-wide drill and public awareness",
+      date: new Date().toISOString().slice(0, 10),
+      type: "notable",
+      isPublic: true,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+}
+
+function cryptoRandomId() {
+  // Simple random id
+  return "id_" + Math.random().toString(36).slice(2, 9);
+}
